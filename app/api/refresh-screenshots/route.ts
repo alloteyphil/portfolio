@@ -27,6 +27,15 @@ type RefreshSummary = {
 
 let lastRefreshSummary: RefreshSummary | null = null;
 
+function isGithubHomepage(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "github.com" || host === "www.github.com";
+  } catch {
+    return false;
+  }
+}
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === "string") return error;
@@ -135,7 +144,11 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const { offset, limit } = await readBatchOptions(request);
 
-  const projects = await getPortfolioProjects();
+  // Projects whose homepage is their GitHub repo (CLIs, libraries) get a hand-made image
+  // uploaded to Cloudinary; a capture of the GitHub page would overwrite it.
+  const projects = (await getPortfolioProjects()).filter(
+    (project) => !isGithubHomepage(project.homepageUrl)
+  );
   const total = projects.length;
   const slice = projects.slice(offset, offset + limit);
   const results: RefreshResult[] = [];

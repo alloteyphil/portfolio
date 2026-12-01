@@ -131,7 +131,7 @@ export default async function HomePage() {
                   {cloudName ? (
                     <Image
                       src={buildCloudinaryDeliveryUrl(cloudName, buildScreenshotPublicId(work.repo))}
-                      alt={`Screenshot of the ${work.name} site`}
+                      alt={`Screenshot of ${work.name}`}
                       width={1200}
                       height={600}
                       sizes="(max-width: 1024px) 100vw, 620px"
