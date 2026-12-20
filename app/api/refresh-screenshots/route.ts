@@ -10,6 +10,7 @@ export const maxDuration = 60;
 const DEFAULT_BATCH_LIMIT = 2;
 const MAX_BATCH_LIMIT = 4;
 const PROJECT_REFRESH_CONCURRENCY = 2;
+const DEPLOY_HOOK_TIMEOUT_MS = 10_000;
 
 type RefreshResult = { name: string; success: boolean; error?: string };
 type RefreshSummary = {
@@ -22,6 +23,8 @@ type RefreshSummary = {
   succeeded: number;
   failed: number;
   results: RefreshResult[];
+  /** Set on the last batch when VERCEL_DEPLOY_HOOK_URL is configured. */
+  deployHook?: "triggered" | "failed";
   completedAt: string;
 };
 
@@ -47,6 +50,17 @@ function getErrorMessage(error: unknown): string {
   } catch {
     return "Unknown screenshot error";
   }
+}
+
+async function triggerDeployHook(url: string): Promise<"triggered" | "failed"> {
+  try {
+    const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(DEPLOY_HOOK_TIMEOUT_MS) });
+    if (response.ok) return "triggered";
+    console.error(`Deploy hook failed with HTTP ${response.status}.`);
+  } catch (error) {
+    console.error("Deploy hook request failed:", getErrorMessage(error));
+  }
+  return "failed";
 }
 
 function isAuthorized(request: NextRequest): boolean {
@@ -114,6 +128,10 @@ async function readBatchOptions(request: NextRequest): Promise<{ offset: number;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
+  if (!isAuthorized(request)) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  }
+
   const startedAt = Date.now();
   const missingEnv = [
     "GITHUB_TOKEN",
@@ -121,8 +139,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     "SCREENSHOTONE_API_KEY",
     "CLOUDINARY_CLOUD_NAME",
     "CLOUDINARY_API_KEY",
-    "CLOUDINARY_API_SECRET",
-    "REFRESH_SCREENSHOTS_SECRET"
+    "CLOUDINARY_API_SECRET"
   ].filter((key) => {
     const value = process.env[key];
     return !value || value.trim() === "";
@@ -136,10 +153,6 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       },
       { status: 500 }
     );
-  }
-
-  if (!isAuthorized(request)) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
   const { offset, limit } = await readBatchOptions(request);
@@ -174,11 +187,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const nextOffset = offset + slice.length;
   const done = nextOffset >= total;
 
+  let deployHook: RefreshSummary["deployHook"];
   if (done) {
     revalidatePath("/projects");
     revalidatePath("/");
     if (env.VERCEL_DEPLOY_HOOK_URL) {
-      await fetch(env.VERCEL_DEPLOY_HOOK_URL, { method: "POST" });
+      deployHook = await triggerDeployHook(env.VERCEL_DEPLOY_HOOK_URL);
     }
   }
 
@@ -194,6 +208,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     succeeded,
     failed: failures.length,
     results,
+    deployHook,
     completedAt: new Date().toISOString()
   };
 
@@ -201,23 +216,23 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     lastRefreshSummary = summary;
   }
 
-  return NextResponse.json(
-    {
-      ...summary,
-      durationMs: Date.now() - startedAt,
-      message: failures.length === 0
-        ? done
-          ? "Screenshot refresh completed successfully."
-          : `Batch processed (${nextOffset}/${total}). Continue.`
-        : "Screenshot refresh completed with errors."
-    },
-    {
-      status: failures.length === 0 ? 200 : 500
-    }
-  );
+  // Per-project failures are reported in the body; a 5xx would make the workflow retry and stop early.
+  return NextResponse.json({
+    ...summary,
+    durationMs: Date.now() - startedAt,
+    message: failures.length === 0
+      ? done
+        ? "Screenshot refresh completed successfully."
+        : `Batch processed (${nextOffset}/${total}). Continue.`
+      : "Screenshot refresh completed with errors."
+  });
 }
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
+  if (!isAuthorized(request)) {
+    return NextResponse.json({ ok: true });
+  }
+
   return NextResponse.json({
     ok: true,
     endpoint: "/api/refresh-screenshots",

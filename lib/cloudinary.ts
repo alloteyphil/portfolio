@@ -1,4 +1,5 @@
 import { v2 as cloudinary } from "cloudinary";
+import { cache } from "react";
 import { env } from "./env";
 
 let configured = false;
@@ -33,6 +34,30 @@ function formatCloudinaryUploadError(error: unknown): Error {
   return base;
 }
 
+/**
+ * Current version of each uploaded screenshot, keyed by public ID. Putting it in the delivery URL makes
+ * a refreshed screenshot bypass CDN and image-optimizer caches. Empty when Cloudinary is unavailable,
+ * in which case URLs are simply unversioned.
+ */
+export const getScreenshotVersions = cache(async (): Promise<ReadonlyMap<string, number>> => {
+  const versions = new Map<string, number>();
+  if (!env.CLOUDINARY_CLOUD_NAME || !env.CLOUDINARY_API_KEY || !env.CLOUDINARY_API_SECRET) return versions;
+
+  try {
+    ensureCloudinaryConfigured();
+    const { resources } = (await cloudinary.api.resources({
+      type: "upload",
+      prefix: "portfolio/",
+      max_results: 500,
+      timeout: 10_000
+    })) as { resources: Array<{ public_id: string; version: number }> };
+    for (const resource of resources) versions.set(resource.public_id, resource.version);
+  } catch (error) {
+    console.error("Unable to read screenshot versions from Cloudinary:", error);
+  }
+  return versions;
+});
+
 export async function uploadScreenshotToCloudinary(
   imageBuffer: Buffer,
   publicId: string
@@ -48,6 +73,7 @@ export async function uploadScreenshotToCloudinary(
       {
         public_id: publicId,
         overwrite: true,
+        invalidate: true,
         resource_type: "image",
         format: "png"
       },

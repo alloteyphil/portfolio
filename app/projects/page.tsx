@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/page-header";
 import { ProjectCard } from "@/components/project-card";
 import { Reveal } from "@/components/reveal";
 import { env } from "@/lib/env";
+import { pageMetadata } from "@/lib/page-metadata";
 import { getPortfolioProjects } from "@/lib/projects";
 
 /** Revalidate curated projects in the background every 10 minutes instead of blocking every visitor on GitHub API calls. */
@@ -10,11 +11,7 @@ export const revalidate = 600;
 
 const DESCRIPTION = "Client sites, products and older builds by Philip Allotey. Every one is deployed, so you can open it.";
 
-export const metadata: Metadata = {
-  title: "Work",
-  description: DESCRIPTION,
-  openGraph: { title: "Work", description: DESCRIPTION, url: "/projects" }
-};
+export const metadata: Metadata = pageMetadata({ title: "Work", description: DESCRIPTION, path: "/projects" });
 
 export default async function ProjectsPage() {
   const projects = await getPortfolioProjects();

@@ -3,14 +3,11 @@ import { AccraClock } from "@/components/accra-clock";
 import { ContactForm } from "@/components/contact-form";
 import { PageHeader } from "@/components/page-header";
 import { Reveal } from "@/components/reveal";
+import { pageMetadata } from "@/lib/page-metadata";
 
 const DESCRIPTION = "Send Philip Allotey a message about a freelance or contract project. He replies by email.";
 
-export const metadata: Metadata = {
-  title: "Contact",
-  description: DESCRIPTION,
-  openGraph: { title: "Contact", description: DESCRIPTION, url: "/contact" }
-};
+export const metadata: Metadata = pageMetadata({ title: "Contact", description: DESCRIPTION, path: "/contact" });
 
 export default function ContactPage() {
   return (
