@@ -44,7 +44,7 @@ Detailed environment and credential values are intentionally kept private.
 
 **Behaviour:**
 - On each `/projects` page load, `lib/github.ts` attempts a live `GET /user/repos` call.
-- If the call **succeeds**, the result is used to render projects. If the snapshot is older than 1 hour, it is updated in the background (fire-and-forget, non-blocking).
+- If the call **succeeds**, the result is used to render projects. If the snapshot is older than 1 hour and a `portfolio`-tagged repo has changed, it is updated in the background (fire-and-forget, non-blocking). Untagged repos are never stored, and nothing is written when the remote file can't be read or is invalid.
 - If the call **fails** (token missing, expired, or API error), `lib/projects.ts` falls back to `cachedGithubRepos`, so `/projects` continues to render the last known set of repos.
 - The fallback is transparent to visitors. A warning is logged server-side.
 - When you update `GITHUB_TOKEN` and the live fetch succeeds again, the snapshot is refreshed automatically on the next stale cycle (≥ 1 hour old).

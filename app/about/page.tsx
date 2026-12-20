@@ -5,15 +5,12 @@ import { ArrowUpRight, iconStroke } from "@/components/icons";
 import { PageHeader } from "@/components/page-header";
 import { Reveal } from "@/components/reveal";
 import { SKILL_GROUPS } from "@/data/skills";
+import { pageMetadata } from "@/lib/page-metadata";
 
 const DESCRIPTION =
   "Philip Allotey is a full-stack developer in Accra who builds web apps in TypeScript with Next.js and real-time backends.";
 
-export const metadata: Metadata = {
-  title: "About",
-  description: DESCRIPTION,
-  openGraph: { title: "About", description: DESCRIPTION, url: "/about" }
-};
+export const metadata: Metadata = pageMetadata({ title: "About", description: DESCRIPTION, path: "/about" });
 
 export default function AboutPage() {
   return (

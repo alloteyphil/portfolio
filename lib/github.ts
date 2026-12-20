@@ -1,15 +1,31 @@
 import { Octokit } from "octokit";
 import { env } from "./env";
 
+const GITHUB_REQUEST_TIMEOUT_MS = 10_000;
+
 let octokitInstance: Octokit | null = null;
 
-/** Shared lazy Octokit singleton so GitHub API consumers don't re-instantiate plugins per call. */
+/**
+ * Shared lazy Octokit singleton so GitHub API consumers don't re-instantiate plugins per call.
+ * Fails fast (no rate-limit waits, no retries, short timeout) because callers fall back to the cached snapshot.
+ */
 export function getOctokit(): Octokit {
   if (!env.GITHUB_TOKEN) {
     throw new Error("GITHUB_TOKEN is missing.");
   }
   if (!octokitInstance) {
-    octokitInstance = new Octokit({ auth: env.GITHUB_TOKEN });
+    octokitInstance = new Octokit({
+      auth: env.GITHUB_TOKEN,
+      retry: { enabled: false },
+      throttle: {
+        onRateLimit: () => false,
+        onSecondaryRateLimit: () => false
+      },
+      request: {
+        fetch: (url: string, init?: RequestInit) =>
+          fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(GITHUB_REQUEST_TIMEOUT_MS) })
+      }
+    });
   }
   return octokitInstance;
 }

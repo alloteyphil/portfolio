@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { after } from "next/server";
+import { getScreenshotVersions } from "./cloudinary";
 import { env } from "./env";
 import { fetchUserRepos, type GitHubRepo } from "./github";
 import { getPortfolioConfig, saveCachedGithubRepos } from "./portfolio-config";
@@ -23,7 +24,10 @@ function cleanUrl(value: string | null): string | null {
   }
 }
 
-function buildProjectFromManual(record: ManualProjectRecord): PortfolioProject {
+function buildProjectFromManual(
+  record: ManualProjectRecord,
+  versions: ReadonlyMap<string, number>
+): PortfolioProject {
   const screenshotPublicId = buildScreenshotPublicId(`manual-${record.slug}`);
 
   return {
@@ -40,7 +44,7 @@ function buildProjectFromManual(record: ManualProjectRecord): PortfolioProject {
     topics: record.topics ?? [],
     pushedAt: record.createdAt,
     screenshotPublicId,
-    screenshotUrl: resolveScreenshotUrl(env.CLOUDINARY_CLOUD_NAME, screenshotPublicId)
+    screenshotUrl: resolveScreenshotUrl(env.CLOUDINARY_CLOUD_NAME, screenshotPublicId, versions.get(screenshotPublicId))
   };
 }
 
@@ -105,11 +109,18 @@ function isCacheStale(cachedAt: string | null): boolean {
   return Date.now() - Date.parse(cachedAt) > ONE_HOUR_MS;
 }
 
-function buildGithubProjectsFromRepos(repos: GitHubRepo[]): PortfolioProject[] {
+function isPortfolioRepo(repo: GitHubRepo): boolean {
+  return repo.topics.includes("portfolio");
+}
+
+function buildGithubProjectsFromRepos(
+  repos: GitHubRepo[],
+  versions: ReadonlyMap<string, number>
+): PortfolioProject[] {
   const projects: PortfolioProject[] = [];
 
   for (const repo of repos) {
-    if (!repo.topics.includes("portfolio")) continue;
+    if (!isPortfolioRepo(repo)) continue;
     const homepageUrl = cleanUrl(repo.homepage);
     if (!homepageUrl) continue;
 
@@ -128,7 +139,7 @@ function buildGithubProjectsFromRepos(repos: GitHubRepo[]): PortfolioProject[] {
       topics: repo.topics,
       pushedAt: repo.pushed_at,
       screenshotPublicId,
-      screenshotUrl: resolveScreenshotUrl(env.CLOUDINARY_CLOUD_NAME, screenshotPublicId)
+      screenshotUrl: resolveScreenshotUrl(env.CLOUDINARY_CLOUD_NAME, screenshotPublicId, versions.get(screenshotPublicId))
     });
 
     if (projects.length >= 30) break;
@@ -138,18 +149,20 @@ function buildGithubProjectsFromRepos(repos: GitHubRepo[]): PortfolioProject[] {
 }
 
 export const getPortfolioProjects = cache(async (): Promise<PortfolioProject[]> => {
-  const [liveRepos, config] = await Promise.all([
+  const [liveRepos, config, versions] = await Promise.all([
     fetchUserRepos(),
-    getPortfolioConfig()
+    getPortfolioConfig(),
+    getScreenshotVersions()
   ]);
 
   let githubProjects: PortfolioProject[];
 
   if (liveRepos !== null) {
-    githubProjects = buildGithubProjectsFromRepos(liveRepos);
+    githubProjects = buildGithubProjectsFromRepos(liveRepos, versions);
 
     if (isCacheStale(config.cachedAt)) {
-      const snapshot = liveRepos.map(toGithubCacheEntry);
+      // The config repo is public: never snapshot repos that are not shown on the site.
+      const snapshot = liveRepos.filter(isPortfolioRepo).map(toGithubCacheEntry);
       try {
         after(async () => {
           try {
@@ -168,10 +181,10 @@ export const getPortfolioProjects = cache(async (): Promise<PortfolioProject[]> 
         `GitHub token unavailable — rendering /projects from cached snapshot (cachedAt: ${config.cachedAt ?? "unknown"}).`
       );
     }
-    githubProjects = buildGithubProjectsFromRepos(config.cachedGithubRepos.map(fromGithubCacheEntry));
+    githubProjects = buildGithubProjectsFromRepos(config.cachedGithubRepos.map(fromGithubCacheEntry), versions);
   }
 
-  const manualProjects = config.manualProjects.map(buildProjectFromManual);
+  const manualProjects = config.manualProjects.map((record) => buildProjectFromManual(record, versions));
 
   return applyConfiguredOrder([...githubProjects, ...manualProjects], config.order);
 });

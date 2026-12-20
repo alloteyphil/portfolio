@@ -1,14 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
+import { pageMetadata } from "@/lib/page-metadata";
 
 const DESCRIPTION = "Write-ups by Philip Allotey on things built and broken. Nothing published yet.";
 
-export const metadata: Metadata = {
-  title: "Writing",
-  description: DESCRIPTION,
-  openGraph: { title: "Writing", description: DESCRIPTION, url: "/blog" }
-};
+export const metadata: Metadata = pageMetadata({ title: "Writing", description: DESCRIPTION, path: "/blog" });
 
 export default function BlogPage() {
   return (

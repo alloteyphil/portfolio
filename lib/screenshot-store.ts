@@ -18,10 +18,11 @@ export function buildCloudinaryDeliveryUrl(
  */
 export function resolveScreenshotUrl(
   cloudName: string | undefined,
-  publicId: string
+  publicId: string,
+  version?: number
 ): string | null {
   if (!cloudName || cloudName.toLowerCase() === "portfolio") {
     return null;
   }
-  return buildCloudinaryDeliveryUrl(cloudName, publicId);
+  return buildCloudinaryDeliveryUrl(cloudName, publicId, version);
 }

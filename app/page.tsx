@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { AccraClock } from "@/components/accra-clock";
 import { CardTilt } from "@/components/card-tilt";
@@ -7,18 +6,18 @@ import { GrowthBar } from "@/components/growth-bar";
 import { ArrowUpRight, iconStroke } from "@/components/icons";
 import { LiveHeadline } from "@/components/live-headline";
 import { PresenceStage } from "@/components/presence-stage";
+import { ProjectScreenshot } from "@/components/project-screenshot";
 import { Reveal } from "@/components/reveal";
 import { FEATURED_WORK } from "@/data/featured";
+import { getScreenshotVersions } from "@/lib/cloudinary";
 import { getDilliStats } from "@/lib/dilli-stats";
 import { env } from "@/lib/env";
-import { buildCloudinaryDeliveryUrl, buildScreenshotPublicId } from "@/lib/screenshot-store";
+import { buildScreenshotPublicId, resolveScreenshotUrl } from "@/lib/screenshot-store";
 
 export default async function HomePage() {
-  // Same Cloudinary screenshots /projects uses. Without the cloud name, rows fall back to a purple tile.
-  const cloudName = env.CLOUDINARY_CLOUD_NAME;
-
   // Live from Vercel Web Analytics when configured (refreshed daily); otherwise the April 2026 figure.
-  const stats = await getDilliStats();
+  // Screenshots are the same Cloudinary images /projects uses; missing ones fall back to a purple tile.
+  const [stats, versions] = await Promise.all([getDilliStats(), getScreenshotVersions()]);
   const statsAsOf = stats.live ? "Today" : "April 2026";
   const formattedTotal = stats.live
     ? Math.round(stats.total).toLocaleString("en-US")
@@ -128,21 +127,17 @@ export default async function HomePage() {
                 className="group grid gap-x-12 gap-y-6 py-8 sm:py-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center"
               >
                 <CardTilt className="relative overflow-hidden rounded-lg border border-line bg-surface">
-                  {cloudName ? (
-                    <Image
-                      src={buildCloudinaryDeliveryUrl(cloudName, buildScreenshotPublicId(work.repo))}
-                      alt={`Screenshot of ${work.name}`}
-                      width={1200}
-                      height={600}
-                      sizes="(max-width: 1024px) 100vw, 620px"
-                      priority={i === 0}
-                      className="aspect-2/1 w-full object-cover object-top transition duration-700 ease-out group-hover:scale-[1.035]"
-                    />
-                  ) : (
-                    <div className="display flex aspect-2/1 items-center justify-center bg-brand p-6 text-center text-3xl text-white">
-                      {work.name}
-                    </div>
-                  )}
+                  <ProjectScreenshot
+                    name={work.name}
+                    screenshotUrl={resolveScreenshotUrl(
+                      env.CLOUDINARY_CLOUD_NAME,
+                      buildScreenshotPublicId(work.repo),
+                      versions.get(buildScreenshotPublicId(work.repo))
+                    )}
+                    alt={`Screenshot of ${work.name}`}
+                    sizes="(max-width: 1024px) 100vw, 620px"
+                    priority={i === 0}
+                  />
                 </CardTilt>
 
                 <div>

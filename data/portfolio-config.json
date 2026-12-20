@@ -239,18 +239,6 @@
       "isPrivate": false
     },
     {
-      "name": "zero",
-      "fullName": "alloteyphil/zero",
-      "description": null,
-      "homepage": null,
-      "htmlUrl": "https://github.com/alloteyphil/zero",
-      "defaultBranch": "main",
-      "language": "TypeScript",
-      "topics": [],
-      "pushedAt": "2025-12-05T23:33:58Z",
-      "isPrivate": true
-    },
-    {
       "name": "the-wild-oasis",
       "fullName": "alloteyphil/the-wild-oasis",
       "description": "The Wild Oasis is a hotel management web application that allows admins to manage cabins, bookings, and guests. It includes authentication, dashboards with analytics, and tools for check-in/check-out operations, delivering a full internal hotel management experience.",
@@ -333,18 +321,6 @@
       "topics": [],
       "pushedAt": "2024-08-18T21:50:10Z",
       "isPrivate": false
-    },
-    {
-      "name": "Xpresso",
-      "fullName": "alloteyphil/Xpresso",
-      "description": null,
-      "homepage": "https://xpresso-eight.vercel.app",
-      "htmlUrl": "https://github.com/alloteyphil/Xpresso",
-      "defaultBranch": "main",
-      "language": "HTML",
-      "topics": [],
-      "pushedAt": "2024-05-15T11:42:47Z",
-      "isPrivate": true
     },
     {
       "name": "worldwise",

@@ -15,7 +15,7 @@ export type DilliStats = {
   total: number;
   /** Visitors in the last 30 days, or null when Vercel Analytics is not configured or the request failed. */
   last30Days: number | null;
-  /** True when the numbers came from Vercel on this render rather than the fallback. */
+  /** True when `total` came from Vercel rather than the recorded figure. */
   live: boolean;
 };
 
@@ -69,14 +69,10 @@ export async function getDilliStats(): Promise<DilliStats> {
       countVisitors(base),
       countVisitors({ ...base, since, until })
     ]);
-    if (allTime === null && last30Days === null) return FALLBACK;
 
-    return {
-      // Vercel only counts from the day Web Analytics was enabled, so keep the recorded figure as a floor.
-      total: Math.max(allTime ?? 0, FALLBACK_TOTAL),
-      last30Days,
-      live: true
-    };
+    // Vercel only counts from the day Web Analytics was enabled, so keep the recorded figure as a floor.
+    if (allTime === null || allTime < FALLBACK_TOTAL) return { ...FALLBACK, last30Days };
+    return { total: allTime, last30Days, live: true };
   } catch (error) {
     console.error("Vercel Web Analytics query failed:", error);
     return FALLBACK;

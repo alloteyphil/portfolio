@@ -69,11 +69,10 @@ type RemoteFile = { content: string; sha: string };
 
 async function fetchRemoteConfigFile(): Promise<RemoteFile | null> {
   if (!env.GITHUB_TOKEN) return null;
-  const octokit = getOctokit();
-  const { owner, repo } = getRepoTarget();
 
   try {
-    const { data } = await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+    const { owner, repo } = getRepoTarget();
+    const { data } = await getOctokit().request("GET /repos/{owner}/{repo}/contents/{path}", {
       owner,
       repo,
       path: CONFIG_PATH,
@@ -102,18 +101,19 @@ function isNotFoundError(error: unknown): boolean {
   );
 }
 
-function parseConfigContent(content: string): PortfolioConfig {
+/** Returns null when the content is not valid JSON or does not match the schema. */
+function parseConfigContent(content: string): PortfolioConfig | null {
   try {
     const json = JSON.parse(content) as unknown;
     const parsed = portfolioConfigSchema.safeParse(json);
     if (!parsed.success) {
       console.error("Invalid portfolio config payload:", parsed.error.issues);
-      return EMPTY_CONFIG;
+      return null;
     }
     return parsed.data;
   } catch (error) {
     console.error("Unable to parse portfolio config JSON:", error);
-    return EMPTY_CONFIG;
+    return null;
   }
 }
 
@@ -132,59 +132,52 @@ async function readLocalConfigFile(): Promise<PortfolioConfig> {
 export async function getPortfolioConfig(): Promise<PortfolioConfig> {
   const remote = await fetchRemoteConfigFile();
   if (remote) {
-    return parseConfigContent(remote.content);
+    return parseConfigContent(remote.content) ?? EMPTY_CONFIG;
   }
   return readLocalConfigFile();
 }
 
-type SavedPortfolioConfig = PortfolioConfig & { sha: string | null };
-
-async function getPortfolioConfigWithSha(): Promise<SavedPortfolioConfig> {
-  const remote = await fetchRemoteConfigFile();
-  if (remote) {
-    return { ...parseConfigContent(remote.content), sha: remote.sha };
-  }
-
-  const fallback = await readLocalConfigFile();
-  return { ...fallback, sha: null };
-}
-
-async function savePortfolioConfig(
-  config: PortfolioConfig,
-  options: { message?: string; sha?: string } = {}
-): Promise<void> {
-  const octokit = getOctokit();
-  const { owner, repo } = getRepoTarget();
-  const sha = options.sha !== undefined ? options.sha : (await fetchRemoteConfigFile())?.sha;
-
-  const serialized = `${JSON.stringify(config, null, 2)}\n`;
-  const content = Buffer.from(serialized, "utf-8").toString("base64");
-
-  await octokit.request("PUT /repos/{owner}/{repo}/contents/{path}", {
-    owner,
-    repo,
-    path: CONFIG_PATH,
-    message: options.message ?? "chore: update portfolio config",
-    content,
-    sha,
-    headers: { accept: "application/vnd.github+json" }
-  });
+/** Serialized for comparison. Ignores the config repo's own push date, which every snapshot commit changes. */
+function comparableRepos(repos: CachedGithubRepo[], configRepo: string): string {
+  return JSON.stringify(
+    repos
+      .map((repo) => (repo.fullName.toLowerCase() === configRepo ? { ...repo, pushedAt: "" } : repo))
+      .sort((a, b) => a.fullName.localeCompare(b.fullName))
+  );
 }
 
 /**
  * Persists a fresh GitHub repo snapshot into the portfolio config.
- * Re-fetches the remote file immediately before writing so the sha is never stale.
+ * Writes only on top of a remote file that was just read and validated, so hand edits are never
+ * replaced by a fallback, and skips the commit when no repo changed.
  */
 export async function saveCachedGithubRepos(repos: CachedGithubRepo[]): Promise<void> {
-  const latest = await getPortfolioConfigWithSha();
+  const remote = await fetchRemoteConfigFile();
+  const current = remote ? parseConfigContent(remote.content) : null;
+  if (!remote || !current) {
+    console.warn("Skipping GitHub repo snapshot: the remote portfolio config is unavailable or invalid.");
+    return;
+  }
+
+  const { owner, repo } = getRepoTarget();
+  const configRepo = `${owner}/${repo}`.toLowerCase();
+  if (comparableRepos(repos, configRepo) === comparableRepos(current.cachedGithubRepos, configRepo)) return;
+
   const updated: PortfolioConfig = {
-    manualProjects: latest.manualProjects,
-    order: latest.order,
+    manualProjects: current.manualProjects,
+    order: current.order,
     cachedGithubRepos: repos,
     cachedAt: new Date().toISOString()
   };
-  await savePortfolioConfig(updated, {
+  const serialized = `${JSON.stringify(updated, null, 2)}\n`;
+
+  await getOctokit().request("PUT /repos/{owner}/{repo}/contents/{path}", {
+    owner,
+    repo,
+    path: CONFIG_PATH,
     message: "chore: update cached github repo snapshot",
-    sha: latest.sha ?? undefined
+    content: Buffer.from(serialized, "utf-8").toString("base64"),
+    sha: remote.sha,
+    headers: { accept: "application/vnd.github+json" }
   });
 }

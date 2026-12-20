@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { validateContactFields, type ContactFieldErrors } from "@/lib/contact-validation";
 import { getTurnstileClientSiteKey } from "@/lib/turnstile-keys";
 
 type FormValues = {
@@ -27,7 +28,7 @@ type TurnstileRenderOptions = {
 };
 
 const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LINKEDIN_URL = "https://www.linkedin.com/in/alloteyphilip/";
 
 const INITIAL_VALUES: FormValues = {
   name: "",
@@ -41,29 +42,11 @@ function getTurnstile(): TurnstileApi | undefined {
   return (globalThis as unknown as { turnstile?: TurnstileApi }).turnstile;
 }
 
-function validateContactForm(values: FormValues, turnstileRequired: boolean): FormErrors {
-  const errors: FormErrors = {};
-  const name = values.name.trim();
-  const email = values.email.trim();
-  const subject = values.subject.trim();
-  const message = values.message.trim();
-
-  if (name.length < 2) errors.name = "Name must be at least 2 characters.";
-  else if (name.length > 100) errors.name = "Name is too long.";
-
-  if (!EMAIL_RE.test(email)) errors.email = "Enter a valid email address.";
-  else if (email.length > 320) errors.email = "Email is too long.";
-
-  if (subject.length < 2) errors.subject = "Subject must be at least 2 characters.";
-  else if (subject.length > 120) errors.subject = "Subject is too long.";
-
-  if (message.length < 10) errors.message = "Message must be at least 10 characters.";
-  else if (message.length > 4000) errors.message = "Message is too long.";
-
-  if (turnstileRequired && !values.turnstileToken.trim()) {
+function validateContactForm(values: FormValues): FormErrors {
+  const errors: FormErrors = validateContactFields(values);
+  if (!values.turnstileToken.trim()) {
     errors.turnstileToken = "Complete the Turnstile challenge.";
   }
-
   return errors;
 }
 
@@ -71,6 +54,14 @@ function fieldClass(hasError: boolean) {
   return `w-full rounded-md border-[1.5px] bg-surface px-4 py-3 text-base text-ink outline-hidden transition placeholder:text-muted/60 focus:border-brand focus:ring-4 focus:ring-accent/60 dark:focus:border-accent dark:focus:ring-accent/25 ${
     hasError ? "border-red-500" : "border-line"
   }`;
+}
+
+function LinkedInLink() {
+  return (
+    <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" className="link font-semibold text-ink">
+      Message me on LinkedIn
+    </a>
+  );
 }
 
 export function ContactForm() {
@@ -81,7 +72,8 @@ export function ContactForm() {
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const turnstileSiteKey = getTurnstileClientSiteKey();
-  const turnstileEnabled = Boolean(turnstileSiteKey);
+  const [turnstileFailed, setTurnstileFailed] = useState(false);
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
 
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -91,12 +83,12 @@ export function ContactForm() {
       setValues((prev) => {
         const next = { ...prev, [key]: value };
         if (submittedOnce) {
-          setErrors(validateContactForm(next, turnstileEnabled));
+          setErrors(validateContactForm(next));
         }
         return next;
       });
     },
-    [submittedOnce, turnstileEnabled]
+    [submittedOnce]
   );
 
   useEffect(() => {
@@ -106,7 +98,7 @@ export function ContactForm() {
   }, [toast]);
 
   useEffect(() => {
-    if (!turnstileEnabled || !turnstileSiteKey) return;
+    if (!turnstileSiteKey) return;
     const siteKey = turnstileSiteKey;
     let disposed = false;
 
@@ -145,22 +137,29 @@ export function ContactForm() {
         return;
       }
 
-      let script = document.querySelector<HTMLScriptElement>(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
-      if (!script) {
-        script = document.createElement("script");
+      const existing = document.querySelector<HTMLScriptElement>(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
+      const script = existing ?? document.createElement("script");
+      if (!existing) {
         script.src = TURNSTILE_SCRIPT_SRC;
         script.async = true;
+        // Not tied to this mount: a failed tag never fires `load` again, so a later mount needs a new one.
+        script.addEventListener("error", () => script.remove());
         document.head.appendChild(script);
       }
 
       const onLoad = () => {
         if (!disposed) mountWidget();
       };
+      const onError = () => {
+        if (!disposed) setTurnstileFailed(true);
+      };
       script.addEventListener("load", onLoad);
+      script.addEventListener("error", onError);
       if (getTurnstile()) onLoad();
 
       return () => {
-        script?.removeEventListener("load", onLoad);
+        script.removeEventListener("load", onLoad);
+        script.removeEventListener("error", onError);
       };
     }
 
@@ -171,13 +170,26 @@ export function ContactForm() {
       removeScriptListener?.();
       removeWidget();
     };
-  }, [turnstileEnabled, turnstileSiteKey, updateField]);
+  }, [turnstileSiteKey, turnstileAttempt, updateField]);
+
+  /** Tokens are single-use, so every attempt needs a new one whether or not it succeeded. */
+  const resetTurnstile = () => {
+    setValues((prev) => ({ ...prev, turnstileToken: "" }));
+    const ts = getTurnstile();
+    if (ts && turnstileWidgetIdRef.current) {
+      try {
+        ts.reset(turnstileWidgetIdRef.current);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmittedOnce(true);
 
-    const validationErrors = validateContactForm(values, turnstileEnabled);
+    const validationErrors = validateContactForm(values);
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length > 0) return;
 
@@ -195,8 +207,13 @@ export function ContactForm() {
         })
       });
 
-      const payload = (await response.json()) as { ok?: boolean; error?: string };
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        error?: string;
+        fieldErrors?: ContactFieldErrors;
+      };
       if (!response.ok || !payload.ok) {
+        if (payload.fieldErrors) setErrors(payload.fieldErrors);
         setToast({
           type: "error",
           message: payload.error ?? "Unable to send message right now. Please try again."
@@ -208,23 +225,23 @@ export function ContactForm() {
       setErrors({});
       setSubmittedOnce(false);
 
-      const ts = getTurnstile();
-      if (ts && turnstileWidgetIdRef.current) {
-        try {
-          ts.reset(turnstileWidgetIdRef.current);
-        } catch {
-          /* ignore */
-        }
-      }
-
       setToast({ type: "success", message: "Message sent. I'll reply by email." });
     } catch (err) {
       console.error(err);
       setToast({ type: "error", message: "Network error while sending message. Please try again." });
     } finally {
+      resetTurnstile();
       setIsSubmitting(false);
     }
   };
+
+  if (!turnstileSiteKey) {
+    return (
+      <p className="text-ink/80">
+        The contact form isn&apos;t available right now. <LinkedInLink />
+      </p>
+    );
+  }
 
   return (
     <>
@@ -304,16 +321,30 @@ export function ContactForm() {
           {errors.message ? <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.message}</p> : null}
         </div>
 
-        {turnstileEnabled ? (
-          <div>
-            <div ref={turnstileContainerRef} className="min-h-[65px] min-w-0 overflow-x-auto" />
-            {errors.turnstileToken ? (
-              <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.turnstileToken}</p>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-sm text-muted">Turnstile is not configured in this environment.</p>
-        )}
+        <div>
+          <div
+            ref={turnstileContainerRef}
+            className={turnstileFailed ? "hidden" : "min-h-[65px] min-w-0 overflow-x-auto"}
+          />
+          {turnstileFailed ? (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              The spam check didn&apos;t load, so this form can&apos;t send. A content blocker may be stopping it.{" "}
+              <button
+                type="button"
+                className="font-semibold underline"
+                onClick={() => {
+                  setTurnstileFailed(false);
+                  setTurnstileAttempt((attempt) => attempt + 1);
+                }}
+              >
+                Try again
+              </button>
+              , or: <LinkedInLink />
+            </p>
+          ) : errors.turnstileToken ? (
+            <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.turnstileToken}</p>
+          ) : null}
+        </div>
 
         <button
           type="submit"
